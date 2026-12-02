@@ -1203,6 +1203,31 @@ function Vision.findByPoint(px, py)
     return nil
 end
 
+-- 命中栈：返回该点下所有可见、未被裁剪的 GuiObject，按绘制顺序【从顶到底】。
+-- 这是 Roblox 真实输入分发的基础：InputBegan 沿此栈自顶向下传播，
+-- 遇到第一个 Active=true 的对象即被"吞掉"（sink），其下对象不再收到输入。
+-- 与 findByPoint 的区别：findByPoint 只取最上层一个；这里保留完整栈顺序。
+function Vision.hitStackAt(px, py)
+    local layout = Vision.computeLayout()
+    local stack = {}
+    for gi = #layout, 1, -1 do
+        local entries = layout[gi].entries
+        for ei = #entries, 1, -1 do
+            local e = entries[ei]
+            if e.visible then
+                local r = e.rect
+                if px >= r.x and px < r.x + r.w and py >= r.y and py < r.y + r.h then
+                    local c = e.clip
+                    if not c or (px >= c.x and px < c.x + c.w and py >= c.y and py < c.y + c.h) then
+                        stack[#stack + 1] = { inst = e.inst, rect = r }
+                    end
+                end
+            end
+        end
+    end
+    return stack
+end
+
 -- 便捷查询：按名字/类/文本找对象（返回 inst, rect）
 function Vision.findByName(name)
     local layout = Vision.computeLayout()

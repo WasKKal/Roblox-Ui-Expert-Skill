@@ -176,7 +176,8 @@ function tapUI(inst, opts)
         M.warn("tapUI: 目标为 nil")
         return
     end
-    M.tap(inst, opts)
+    if M.strictInput then return M.strictTap(inst, opts) end
+    return M.tap(inst, opts)
 end
 
 function fireUI(inst, eventName, input)
@@ -184,8 +185,20 @@ function fireUI(inst, eventName, input)
         M.warn("fireUI: 目标为 nil")
         return
     end
-    M.fireInput(inst, eventName, input or M.mkInput())
+    input = input or M.mkInput()
+    if M.strictInput then return M.strictFireInput(inst, eventName, input) end
+    return M.fireInput(inst, eventName, input)
 end
+
+-- 保真输入 API（Roblox 真实命中栈语义）
+function setStrictInput(on) return M.setStrictInput(on) end
+function clearInputTrace() return M.clearInputTrace() end
+function inputTrace() return M.inputTrace end
+function hitStackAt(x, y) return M.hitStack(x, y) end
+function isInputReachable(inst) return M.isInputReachable(inst) end
+function pointerAt(eventName, x, y, input, opts) return M.dispatchPointer(eventName, x, y, input, opts) end
+function clickAt(x, y, opts) return M.clickAt(x, y, opts) end
+function tapOn(inst, opts) return M.tapOn(inst, opts) end
 
 function mkInput(opts) return M.mkInput(opts) end
 

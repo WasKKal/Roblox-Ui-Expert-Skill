@@ -228,6 +228,25 @@ __HARNESS.summary()              -- 断言汇总
 StartCapture / StopCapture / guiRoot / findByName / findByText / findByClass /
 countInstances / dumpWarnings / vclockNow / __HARNESS.summary`。
 
+### 保真输入：复现真机交互 bug
+
+`tapUI` / `fireUI` 默认是**点对点强制注入**（绕过命中测试，便于单测回调）。要验证
+"真机上能否真的点到"，改用保真 API（走命中栈 + `Active` sink + `Visible`/`Interactable`
+门控，`GuiButton`/`TextBox` 默认 `Active=true`）：
+
+| 全局 | 用途 |
+| --- | --- |
+| `clickAt(x, y)` | 在绝对坐标完整点击，返回真正被激活的 `GuiButton`/`TextBox`（`nil`=真机点不到） |
+| `pointerAt(ev, x, y)` | 沿命中栈派发 `InputBegan`/`InputChanged`/`InputEnded`，遇 `Active` 即 sink |
+| `tapOn(inst)` | 按控件绝对中心做保真点击（会检查遮挡/门控，不同于旧 `tapUI`） |
+| `hitStackAt(x, y)` | 该点自顶向下的可见无遮挡控件栈 |
+| `isInputReachable(inst)` | 自身及祖先是否 `Visible` 且 `Interactable` |
+| `setStrictInput(true)` | 让 `tapUI`/`fireUI` 也走保真分发（默认关闭，兼容历史场景） |
+| `inputTrace()` / `clearInputTrace()` | 查看/清空每次分发的命中栈、接收者、sink 点 |
+
+典型用法：构造"上层 `Active` 遮罩 / 隐藏页面 / `Interactable=false`"后调用 `clickAt`，
+断言返回 `nil`，即可证明真机 bug 已被复现。参见 `examples/input_fidelity_scenario.lua`（34/34）。
+
 ## 核心心智模型
 
 > mock 是**布局引擎 + 虚拟时钟**。它按 Roblox 规则把 `Size/Position` 的 `Scale+Offset`

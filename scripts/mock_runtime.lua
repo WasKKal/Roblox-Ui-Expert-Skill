@@ -575,6 +575,7 @@ local DEFAULT_PROPS = {
     BorderColor3 = Color3.new(0, 0, 0),
     ClipsDescendants = false,
     Active = false,
+    Interactable = true,
     Selectable = true,
     AutoButtonColor = true,
     Modal = false,
@@ -629,6 +630,11 @@ local CLASS_DEFAULTS = {
     -- 真机默认：文本/图片类没有背景（透明），只有 Button/Frame 才有可见底色
     TextLabel = { BackgroundTransparency = 1 },
     ImageLabel = { BackgroundTransparency = 1 },
+    -- 真机默认：GuiButton / TextBox 的 Active 默认为 true，其余 GuiObject 为 false。
+    -- 这决定 Activated 是否触发、以及命中栈里是否吞掉输入。
+    TextButton = { Active = true },
+    ImageButton = { Active = true },
+    TextBox = { Active = true },
 }
 
 local EVENT_KEYS = {
@@ -1739,6 +1745,168 @@ function tap(inst, opts)
     if sigs and sigs.Activated then sigs.Activated:Fire() end
 end
 M.tap = tap
+
+-- ============================================================================
+-- 保真输入分发（Roblox 真实命中栈语义）
+-- ----------------------------------------------------------------------------
+-- 上面的 fireInput/tap 是"点对点强制注入"：直接把事件打到指定实例，绕过所有
+-- 命中测试与门控。这便于单测回调，但会掩盖真机交互 bug（例如被上层 Active
+-- 对象吞掉输入、隐藏页面里的按钮仍被点到、Interactable=false 仍响应）。
+--
+-- 本段提供忠实于 Roblox 的分发：
+--   · InputBegan/InputChanged/InputEnded 沿命中栈自顶向下传播，遇到第一个
+--     Active=true 的对象即被 sink，其下对象不再收到（官方 Active 语义）。
+--   · Activated/MouseButton1Click 只交给命中栈里最上层的、可见且 Interactable、
+--     Active=true 的 GuiButton/TextBox（Active 遮罩不挡其下按钮的点击）。
+--   · Visible=false（自身或任一祖先）或 Interactable=false（自身或任一祖先）
+--     的对象不参与命中。
+--   · GuiButton/TextBox 默认 Active=true，其余 GuiObject 默认 false。
+--
+-- 严格模式 setStrictInput(true) 会让 harness 的 tapUI/fireUI 也走这套分发，
+-- 从而能在 mock 中真实复现上述真机 bug；默认关闭以保持历史场景兼容。
+-- ============================================================================
+
+M.strictInput = false
+function M.setStrictInput(on) M.strictInput = on and true or false end
+
+M.inputTrace = {}
+local TRACE_CAP = 200
+local function tracePush(rec)
+    M.inputTrace[#M.inputTrace + 1] = rec
+    if #M.inputTrace > TRACE_CAP then
+        table.remove(M.inputTrace, 1)
+    end
+end
+function M.clearInputTrace() M.inputTrace = {} end
+
+local function parentOf(inst)
+    local p = rawget(inst, "_props")
+    return p and p.Parent or nil
+end
+
+local function hasChainFlag(inst, key)
+    local cur = inst
+    while cur do
+        if rawget(cur, "_props") and cur[key] == false then return false end
+        cur = parentOf(cur)
+    end
+    return true
+end
+
+function M.isInputReachable(inst)
+    if typeof(inst) ~= "Instance" then return false end
+    return hasChainFlag(inst, "Visible") and hasChainFlag(inst, "Interactable")
+end
+M.isVisibleChain = function(inst) return hasChainFlag(inst, "Visible") end
+M.isInteractableChain = function(inst) return hasChainFlag(inst, "Interactable") end
+
+function M.hitStack(x, y)
+    if Vision and type(Vision.hitStackAt) == "function" then
+        return Vision.hitStackAt(x, y)
+    end
+    return {}
+end
+
+local function isClickable(inst)
+    if not inst then return false end
+    if not hasChainFlag(inst, "Visible") then return false end
+    if not hasChainFlag(inst, "Interactable") then return false end
+    local cls = rawget(inst, "ClassName")
+    local isBtn = (cls == "TextButton" or cls == "ImageButton" or cls == "TextBox"
+        or (inst.IsA and inst:IsA("GuiButton")))
+    return isBtn and inst.Active == true
+end
+
+-- 忠实指针事件：沿命中栈自顶向下分发，遇到 Active=true 即 sink 停止。
+-- 返回 (reached, stack, sinkInst)。reached 为实际收到该事件的实例数组。
+function M.dispatchPointer(eventName, x, y, input, opts)
+    opts = opts or {}
+    input = input or M.mkInput({ UserInputType = opts.UserInputType or Enum.UserInputType.MouseButton1 })
+    input.Position = Vector2.new(x, y)
+    if eventName == "InputBegan" then
+        input.UserInputState = Enum.UserInputState.Begin
+        input.Changed:Fire(input.UserInputState)
+        UserInputService.InputBegan:Fire(input, false)
+    elseif eventName == "InputEnded" then
+        input.UserInputState = Enum.UserInputState.End
+        input.Changed:Fire(input.UserInputState)
+        UserInputService.InputEnded:Fire(input, false)
+    elseif eventName == "InputChanged" then
+        input.Changed:Fire(input.UserInputState)
+        UserInputService.InputChanged:Fire(input, false)
+    end
+    local stack = M.hitStack(x, y)
+    local reached, sinkInst = {}, nil
+    for _, node in ipairs(stack) do
+        local inst = node.inst
+        if hasChainFlag(inst, "Visible") and hasChainFlag(inst, "Interactable") then
+            local sigs = rawget(inst, "_events")
+            local ev = sigs and sigs[eventName]
+            if ev then ev:Fire(input); reached[#reached + 1] = inst end
+            if inst.Active == true then sinkInst = inst; break end
+        end
+    end
+    tracePush({ kind = "pointer", event = eventName, x = x, y = y,
+        stack = stack, reached = reached, sink = sinkInst })
+    return reached, stack, sinkInst
+end
+M.pointerAt = M.dispatchPointer
+
+-- 忠实点击：在绝对坐标 (x,y) 处完成一次完整点击。
+-- 返回 (winner, reachedBegan, stack)：winner 为真正被激活的 GuiButton/TextBox，
+-- 若为 nil 表示此点击在真机上不会命中任何可点控件（bug 可据此复现）。
+function M.clickAt(x, y, opts)
+    opts = opts or {}
+    local input = M.mkInput(opts)
+    input.Position = Vector2.new(x, y)
+    local reachedBegan, stack = M.dispatchPointer("InputBegan", x, y, input, opts)
+
+    local winner = nil
+    for _, node in ipairs(stack) do
+        if isClickable(node.inst) then winner = node.inst; break end
+    end
+    M.dispatchPointer("InputEnded", x, y, input, opts)
+
+    if winner then
+        local sigs = rawget(winner, "_events")
+        if sigs and sigs.MouseButton1Down then sigs.MouseButton1Down:Fire() end
+        if sigs and sigs.MouseButton1Up then sigs.MouseButton1Up:Fire() end
+        if sigs and sigs.MouseButton1Click then sigs.MouseButton1Click:Fire() end
+        if sigs and sigs.Activated then sigs.Activated:Fire() end
+    end
+    tracePush({ kind = "click", x = x, y = y, winner = winner, stack = stack })
+    return winner, reachedBegan, stack
+end
+
+-- 忠实地点某个实例：按该实例绝对矩形的中心坐标触发 clickAt。
+-- 与旧 tap 不同，它会真实检查遮挡/可见/门控，因此能复现"本该点不到"的 bug。
+function M.tapOn(inst, opts)
+    if typeof(inst) ~= "Instance" then return nil end
+    local a = rawget(inst, "_abs") or { x = 0, y = 0, w = 0, h = 0 }
+    local x = (a.x or 0) + (a.w or 0) / 2
+    local y = (a.y or 0) + (a.h or 0) / 2
+    return M.clickAt(x, y, opts)
+end
+
+-- 严格派发入口：供 harness 在严格模式下调用。
+function M.strictFireInput(inst, eventName, input)
+    if eventName == "InputBegan" or eventName == "InputChanged" or eventName == "InputEnded" then
+        local pos = input and input.Position
+        local x = pos and pos.X or 0
+        local y = pos and pos.Y or 0
+        if pos and (x == 0 and y == 0) and typeof(inst) == "Instance" then
+            local a = rawget(inst, "_abs") or {}
+            x = (a.x or 0) + (a.w or 0) / 2
+            y = (a.y or 0) + (a.h or 0) / 2
+        end
+        return M.dispatchPointer(eventName, x, y, input)
+    end
+    return fireInput(inst, eventName, input)
+end
+
+function M.strictTap(inst, opts)
+    return M.tapOn(inst, opts)
+end
 
 -- ============================================================================
 -- 执行器文件系统 / 全局

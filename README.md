@@ -84,7 +84,7 @@ python3 scripts/preview_server.py --port 8765
 | 输出 | 文本报告 / 结构树 / ASCII / PNG / HTML / APNG | `scripts/run_ui.py`、`scripts/run_ui_luau.py` |
 | 兼容 | 执行器 API 兼容层、内置 Lucide 离线桩自动注册 | `scripts/executor_api.lua`、`scripts/auto_libs.py` |
 | Delta 环境 | `_G` 空表 / 独立 `REAL_ENV` / 9 模式矩阵 / `DBG_SNAP` | `scripts/delta_env.lua`、`scripts/delta_modes.py` |
-| 自检 | 渲染几何精度、执行器 API 支持率、Delta 环境差分、真实脚本 API 兼容、Roblox 行为保真、UIScale 等比缩放 | `scripts/check_render_precision.py`、`scripts/check_api_support.py`、`scripts/check_delta_env.py`、`examples/real_script_api_scenario.lua`、`examples/fidelity_scenario.lua`、`examples/scale_fidelity_scenario.lua` |
+| 自检 | 渲染几何精度、执行器 API 支持率、Delta 环境差分、真实脚本 API 兼容、Roblox 行为保真、UIScale 等比缩放、保真输入分发 | `scripts/check_render_precision.py`、`scripts/check_api_support.py`、`scripts/check_delta_env.py`、`examples/real_script_api_scenario.lua`、`examples/fidelity_scenario.lua`、`examples/scale_fidelity_scenario.lua`、`examples/input_fidelity_scenario.lua` |
 | 交互 | 命中测试 / 点击重放 / 预览服务 | `scripts/preview_server.py` |
 
 ## 🧪 Roblox 行为保真
@@ -104,6 +104,25 @@ python3 scripts/preview_server.py --port 8765
 | `UIScale` 等比缩放 | 只缩放几何 `Position`/`Size`，文字、圆角、描边、边框、内边距、平铺尺寸仍按原始像素绘制，导致主 Frame 缩放后内部结构与窗口比例失调 | 累积缩放系数透传到全部像素视觉属性，整棵子树一致缩放；由 `examples/scale_fidelity_scenario.lua` 固化（**8/8**） |
 
 > 这些修复让 mock 与 Roblox 真实行为一致，避免"在 mock 里能跑、上真机出错"或反向的误判。
+
+### 保真输入分发（真机交互 bug 可复现）
+
+旧的 `fireUI` / `tapUI` 是**点对点强制注入**：直接把事件打到指定控件，绕过命中测试与所有门控。这会掩盖真机交互 bug——例如被上层 `Active` 遮罩吞掉输入、隐藏页面里的按钮仍被点到、`Interactable=false` 仍响应、`GuiButton` 未 `Active` 却触发 `Activated`。新增的保真分发层按 Roblox 真实语义工作，由 `examples/input_fidelity_scenario.lua` 固化（**34/34**，lupa 与 luau 一致）：
+
+| 语义 | 旧 mock（点对点注入） | 保真分发（真机语义） |
+| --- | --- | --- |
+| 命中栈 | 无命中测试，直接打目标 | `hitStackAt(x,y)` 返回该点自顶向下的可见无遮挡控件栈 |
+| `Active` 吞输入 | 无效，下层照收 `InputBegan` | `InputBegan` 沿命中栈下传，遇首个 `Active=true` 即 sink，其下不再收到 |
+| `Visible` 链 | 隐藏控件仍被激活 | 自身或任一祖先 `Visible=false` 不参与命中 |
+| `Interactable` 链 | 无效 | 自身或任一祖先 `Interactable=false` 不接收输入、不激活 |
+| `Activated` | 任意控件都能触发 | 仅命中栈里可见、可交互、`Active=true` 的 `GuiButton`/`TextBox` |
+| 类默认值 | 全部 `Active=false` | `GuiButton`/`TextBox` 默认 `Active=true`，其余 `false`；`Interactable` 默认 `true` |
+
+场景 API（harness 全局）：`clickAt(x,y)`、`pointerAt(ev,x,y)`、`tapOn(inst)`、`hitStackAt(x,y)`、`isInputReachable(inst)`、`setStrictInput(true)`、`clearInputTrace()` / `inputTrace()`。
+
+- `clickAt` / `pointerAt` / `tapOn` 走保真路径，返回真正被命中的控件（`nil` 表示真机点不到，据此复现 bug）。
+- `setStrictInput(true)` 让 `tapUI` / `fireUI` 也改走保真分发，可用熟悉的 API 复现真机 bug；默认关闭以保持历史场景兼容。
+- `inputTrace()` 记录每次分发的命中栈、接收者、sink 点，便于诊断"为什么点不到"。
 
 ## 📐 渲染精度
 
@@ -219,6 +238,7 @@ python3 scripts/run_ui.py --scenario examples/delta_env_scenario.lua \
 | `examples/real_script_api_scenario.lua` | **68/68**、0 错误 0 警告（luau + lupa） |
 | `examples/fidelity_scenario.lua` | **37/37**、0 错误（Roblox 行为保真，luau + lupa 结果一致） |
 | `examples/scale_fidelity_scenario.lua` | **8/8**、0 错误（UIScale 等比缩放，luau + lupa 结果一致） |
+| `examples/input_fidelity_scenario.lua` | **34/34**、0 错误（保真输入分发／真机交互 bug 可复现，luau + lupa 结果一致） |
 | `examples/delta_scenario.lua`（真实库 DeltaUI） | **12/12**（普通环境）/ **19/19**（`--delta-mode getfenv_real`），0 错误（luau + lupa） |
 | `examples/delta_env_scenario.lua` | **106/106**、0 错误（9 模式语义差分，单次运行） |
 | `scripts/check_delta_env.py` | **18/18**（9 模式 × lupa/luau） |

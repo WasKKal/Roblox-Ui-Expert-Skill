@@ -460,8 +460,15 @@ local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, p
         end
     end
 
-    -- CanvasGroup：GroupTransparency 影响整棵子树（向下传递）
+    -- CanvasGroup：真机强制 ClipsDescendants=true，所有后代裁剪到自身边界
+    -- （Roblox 官方：CanvasGroup always has ClipsDescendants set to true and
+    --   all descendants will be clipped outside the group's bounds.）
+    -- 之前 mock 只处理 groupAlpha 不裁剪，掩盖了"弹层挂在 CanvasGroup 内被裁掉"
+    -- 这类真机 bug，务必与真机一致。
     if inst.ClassName == "CanvasGroup" then
+        childClip = intersectClip(clip, rect)
+        local r = radiusOf(decor, rect, us)
+        if r > 0 then childClip.r = math.min(r, math.min(childClip.w, childClip.h) / 2) end
         groupAlpha = (groupAlpha or 1) * (1 - (inst.GroupTransparency or 0))
         entry.groupAlpha = groupAlpha
     end

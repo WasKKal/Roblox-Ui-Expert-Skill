@@ -18,7 +18,7 @@
 - 🧊 **完整无头运行时** —— `Instance` 树、值类型（`UDim2` / `Color3` / `ColorSequence` / `Vector3` / `CFrame`）、`Enum`、`Signal`、`TweenService`、`task` 调度与虚拟时钟，补间按时间真实插值。
 - **Roblox 服务与行为** —— 完整模拟 280 个 Roblox 服务入口与通用行为桩，覆盖 DataModel、Players、RunService、TweenService、HttpService、UserInputService 等常用链路。
 - **DeltaExecutor 全 API** —— 373/373 API 存在性覆盖，核心约 80 个 API 具备可用语义；9 种 `DELTA_MODE` 可做红蓝差分。
-- **混淆脚本兼容** —— 运行层可承载大多数已测试 Obfuscated 产物；部分 KeySystem 流程在 mock / 执行器环境下可能跑通，具体脚本仍需实测。
+- **混淆脚本兼容** —— 运行层可承载几乎所有已测试 Obfuscated 产物；部分 KeySystem 流程在 mock / 执行器环境下可能跑通，第三方未实测脚本仍需实测。
 - 🎨 **矢量高清渲染** —— 超采样 + Roblox 同源字体，还原圆角、渐变、描边、边框、图标、裁剪、旋转、组透明度与文本对齐。
 - 📐 **像素级贴合** —— 同心圆角描边与字形 ink-bbox 对齐，附带可复现的几何精度自检（见「渲染精度」）。
 - 🧩 **真实库开箱即用** —— `Instance.new(class, parent)` 双参数、`Color3:ToHSV()`、Lucide 离线桩（含 DeltaUI 的 `@latest` / `master` 兜底 URL）、`HttpGet` 未命中诊断全部内置，无需在场景里手写 shim。

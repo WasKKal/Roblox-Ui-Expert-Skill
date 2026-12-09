@@ -5,8 +5,8 @@
   <img src="https://img.shields.io/badge/Renderer-Headless%20Vector-6f42c1?style=for-the-badge" alt="Headless Vector Renderer" />
   <img src="https://img.shields.io/badge/Executor%20API-373%2F373-3fb950?style=for-the-badge" alt="Executor API Coverage" />
   <img src="https://img.shields.io/badge/Delta%20Env-9%20modes-orange?style=for-the-badge" alt="Delta Env Modes" />
+  <img src="https://img.shields.io/badge/Roblox%20Services-280-2ea043?style=for-the-badge" alt="Roblox Services" />
   <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge" alt="MIT License" />
-  <a href="https://hub.xerj.org/contributors/WasKKal"><img src="https://hub.xerj.org/contributors/WasKKal/badge.svg" alt="XERJ Corpus Hub contributor" /></a>
 </p>
 
 > 一套**无头 Roblox UI 运行时 + 矢量渲染器**：用 Luau 代码构建 UI，不需要 Roblox Studio，就能拿到结构树 / ASCII 线框 / 清晰 PNG / 可交互 HTML / APNG 动画，并可直接渲染真实 UI 库与真实脚本。
@@ -16,10 +16,11 @@
 ## ✨ 特性
 
 - 🧊 **完整无头运行时** —— `Instance` 树、值类型（`UDim2` / `Color3` / `ColorSequence` / `Vector3` / `CFrame`）、`Enum`、`Signal`、`TweenService`、`task` 调度与虚拟时钟，补间按时间真实插值。
+- **Roblox 服务与行为** —— 完整模拟 280 个 Roblox 服务入口与通用行为桩，覆盖 DataModel、Players、RunService、TweenService、HttpService、UserInputService 等常用链路。
+- **DeltaExecutor 全 API** —— 373/373 API 存在性覆盖，核心约 80 个 API 具备可用语义；9 种 `DELTA_MODE` 可做红蓝差分。
+- **混淆脚本兼容** —— 运行层可承载大多数已测试 Obfuscated 产物；部分 KeySystem 流程在 mock / 执行器环境下可能跑通，具体脚本仍需实测。
 - 🎨 **矢量高清渲染** —— 超采样 + Roblox 同源字体，还原圆角、渐变、描边、边框、图标、裁剪、旋转、组透明度与文本对齐。
 - 📐 **像素级贴合** —— 同心圆角描边与字形 ink-bbox 对齐，附带可复现的几何精度自检（见「渲染精度」）。
-- 🔌 **执行器 API 兼容层** —— 覆盖真实执行器环境探测到的 **373 个全局 API**，让真实脚本不再因缺全局函数而中断。
-- 🅱️ **Delta 执行器环境模拟** —— 复刻 `_G` 空共享表、`getgenv()` 独立 `REAL_ENV`、`getfenv` / `getrenv` 多形态与 9 种 `DELTA_MODE`，可对真实库做红蓝对抗式差分验证。
 - 🧩 **真实库开箱即用** —— `Instance.new(class, parent)` 双参数、`Color3:ToHSV()`、Lucide 离线桩（含 DeltaUI 的 `@latest` / `master` 兜底 URL）、`HttpGet` 未命中诊断全部内置，无需在场景里手写 shim。
 - 🖱️ **交互与动画** —— 命中测试 + 点击派发、逐帧采样 APNG 与 HTML 时间轴播放器、本地预览服务。
 - 🔍 **静默失败可观测** —— 未注册的 `HttpGet` / `request` URL 单独记录，不污染 warnings 断言。

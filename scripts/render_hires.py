@@ -532,7 +532,11 @@ def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
 
         rx0, ry0, rx1, ry1 = x - exL, y - exT, x + w + exR, y + h + exB
         clip = op.get("clip")
-        if clip:
+        rot = float(op.get("rotation", 0) or 0)
+        # 旋转元素的裁剪必须在旋转之后按屏幕空间的轴对齐裁剪区执行；
+        # 若先按未旋转矩形裁掉再旋转，裁边会跟着倾斜（与 Roblox 不一致）。
+        needs_post_clip = clip is not None and abs(rot) > 0.01
+        if clip and not needs_post_clip:
             rx0 = max(rx0, clip["x"] * S)
             ry0 = max(ry0, clip["y"] * S)
             rx1 = min(rx1, (clip["x"] + clip["w"]) * S)
@@ -621,7 +625,7 @@ def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
             _draw_text(L, op, ox, oy, w, h, S, tl)
 
         # 6) 父级圆角裁剪（ClipsDescendants + UICorner）：裁剪区是圆角矩形
-        if clip and float(clip.get("r", 0) or 0) > 0.01:
+        if clip and not needs_post_clip and float(clip.get("r", 0) or 0) > 0.01:
             mk = Image.new("L", (RW, RH), 0)
             ImageDraw.Draw(mk).rounded_rectangle(
                 [clip["x"] * S - rx0, clip["y"] * S - ry0,
@@ -630,13 +634,20 @@ def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
             L.putalpha(ImageChops.multiply(L.split()[3], mk))
 
         # 7) 旋转（Roblox Rotation：绕元素中心顺时针）→ 合成到临时整幅层再旋转
-        rot = float(op.get("rotation", 0) or 0)
         if abs(rot) > 0.01:
             tmp = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
             tmp.alpha_composite(L, (int(round(rx0)), int(round(ry0))))
             cx = x + w / 2.0
             cy = y + h / 2.0
             tmp = tmp.rotate(-rot, center=(cx, cy), resample=Image.BICUBIC)
+            if needs_post_clip:
+                mk = Image.new("L", canvas.size, 0)
+                r = max(0.0, float(clip.get("r", 0) or 0) * S)
+                ImageDraw.Draw(mk).rounded_rectangle(
+                    [clip["x"] * S, clip["y"] * S,
+                     (clip["x"] + clip["w"]) * S - 1, (clip["y"] + clip["h"]) * S - 1],
+                    radius=r, fill=255)
+                tmp.putalpha(ImageChops.multiply(tmp.split()[3], mk))
             canvas.alpha_composite(tmp)
         else:
             canvas.alpha_composite(L, (int(round(rx0)), int(round(ry0))))

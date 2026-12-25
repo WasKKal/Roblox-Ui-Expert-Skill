@@ -462,6 +462,26 @@ def _draw_text(layer, op, ox, oy, w, h, S, layout=None):
             xx += d.textlength(seg, font=f)
 
 
+def _clip_mask(clip, rx0, ry0, w, h, S):
+    """按 clip 的四角半径生成圆角裁剪蒙版（未单独标注的角沿用 r）。"""
+    mk = Image.new("L", (w, h), 0)
+    base = float(clip.get("r", 0) or 0)
+    def _rad(key):
+        v = clip.get(key)
+        return base if v is None else float(v or 0)
+    tl, tr, br, bl = _rad("tl"), _rad("tr"), _rad("br"), _rad("bl")
+    r = max(tl, tr, br, bl)
+    if r <= 0.0001:
+        ImageDraw.Draw(mk).rectangle([0, 0, w - 1, h - 1], fill=255)
+        return mk
+    ImageDraw.Draw(mk).rounded_rectangle(
+        [clip["x"] * S - rx0, clip["y"] * S - ry0,
+         (clip["x"] + clip["w"]) * S - rx0 - 1, (clip["y"] + clip["h"]) * S - ry0 - 1],
+        radius=r * S, fill=255,
+        corners=(tl > 0.0001, tr > 0.0001, br > 0.0001, bl > 0.0001))
+    return mk
+
+
 def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
     """把 report['draws'] 渲染成 PIL RGB 图像（不落盘）。
 
@@ -631,13 +651,10 @@ def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
         if show_text and op.get("text"):
             _draw_text(L, op, ox, oy, w, h, S, tl)
 
-        # 6) 父级圆角裁剪（仅 CanvasGroup 生成带 r 的 clip；普通 Frame 的 ClipsDescendants 只按矩形裁剪）
+        # 6) 父级圆角裁剪（仅 CanvasGroup 生成带圆角的 clip；普通 Frame 的 ClipsDescendants 只按矩形裁剪）
+        #    clip 的四个角各自带半径：取交集后只有与来源圆角矩形重合的角才保留圆角。
         if clip and not needs_post_clip and float(clip.get("r", 0) or 0) > 0.01:
-            mk = Image.new("L", (RW, RH), 0)
-            ImageDraw.Draw(mk).rounded_rectangle(
-                [clip["x"] * S - rx0, clip["y"] * S - ry0,
-                 (clip["x"] + clip["w"]) * S - rx0 - 1, (clip["y"] + clip["h"]) * S - ry0 - 1],
-                radius=float(clip["r"]) * S, fill=255)
+            mk = _clip_mask(clip, rx0, ry0, RW, RH, S)
             L.putalpha(ImageChops.multiply(L.split()[3], mk))
 
         # 7) 旋转（Roblox Rotation：绕元素中心顺时针）→ 合成到临时整幅层再旋转
@@ -648,12 +665,7 @@ def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
             cy = y + h / 2.0
             tmp = tmp.rotate(-rot, center=(cx, cy), resample=Image.BICUBIC)
             if needs_post_clip:
-                mk = Image.new("L", canvas.size, 0)
-                r = max(0.0, float(clip.get("r", 0) or 0) * S)
-                ImageDraw.Draw(mk).rounded_rectangle(
-                    [clip["x"] * S, clip["y"] * S,
-                     (clip["x"] + clip["w"]) * S - 1, (clip["y"] + clip["h"]) * S - 1],
-                    radius=r, fill=255)
+                mk = _clip_mask(clip, 0.0, 0.0, canvas.size[0], canvas.size[1], S)
                 tmp.putalpha(ImageChops.multiply(tmp.split()[3], mk))
             canvas.alpha_composite(tmp)
         else:

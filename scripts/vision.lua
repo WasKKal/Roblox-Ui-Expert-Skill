@@ -364,7 +364,12 @@ local function intersectClip(a, b)
     local x2 = math.min(a.x + a.w, b.x + b.w)
     local y2 = math.min(a.y + a.h, b.y + b.h)
     if x2 <= x1 or y2 <= y1 then return { x = x1, y = y1, w = 0, h = 0 } end
-    return { x = x1, y = y1, w = x2 - x1, h = y2 - y1 }
+    -- 祖先圆角裁剪（仅 CanvasGroup 会产生 r）在与矩形裁剪求交后仍需保留，
+    -- 否则 CanvasGroup 内的普通裁剪容器会把圆角裁剪丢掉。
+    local res = { x = x1, y = y1, w = x2 - x1, h = y2 - y1 }
+    local r = a.r or b.r
+    if r and r > 0 then res.r = math.min(r, math.min(res.w, res.h) / 2) end
+    return res
 end
 
 local function radiusOf(decor, rect, us)
@@ -445,26 +450,20 @@ local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, p
         local clips = explicit(inst, "ClipsDescendants")
         if clips == nil then clips = true end       -- ScrollingFrame 默认裁剪
         if clips then
+            -- 真机：ClipsDescendants 只按矩形裁剪，不跟随 UICorner 圆角；
+            -- 需要圆角裁剪必须使用 CanvasGroup。旧 mock 在这里套了圆角，
+            -- 会掩盖"色条四角在真机溢出圆角卡片"这类问题。
             childClip = intersectClip(clip, rect)
-            local r = radiusOf(decor, rect, us)
-            if r > 0 then
-                childClip.r = math.min(r, math.min(childClip.w, childClip.h) / 2)
-            end
         end
     elseif inst.ClipsDescendants then
         childClip = intersectClip(clip, rect)
-        -- 父级同时有 UICorner 时，裁剪区是圆角矩形（子级应被圆角裁掉）
-        local r = radiusOf(decor, rect, us)
-        if r > 0 then
-            childClip.r = math.min(r, math.min(childClip.w, childClip.h) / 2)
-        end
     end
 
-    -- CanvasGroup：真机强制 ClipsDescendants=true，所有后代裁剪到自身边界
-    -- （Roblox 官方：CanvasGroup always has ClipsDescendants set to true and
-    --   all descendants will be clipped outside the group's bounds.）
-    -- 之前 mock 只处理 groupAlpha 不裁剪，掩盖了"弹层挂在 CanvasGroup 内被裁掉"
-    -- 这类真机 bug，务必与真机一致。
+    -- CanvasGroup：真机强制 ClipsDescendants=true，所有后代裁剪到自身边界，
+    -- 且只有 CanvasGroup 的裁剪会跟随 UICorner 圆角（普通 Frame/ScrollingFrame
+    -- 的 ClipsDescendants 只裁矩形，真机官方文档明确不支持圆角裁剪）。
+    -- 之前 mock 只处理 groupAlpha 不裁剪，且给普通 Frame 套了圆角裁剪，
+    -- 分别掩盖了"弹层被 CanvasGroup 裁掉""色条四角溢出圆角卡片"两类真机 bug。
     if inst.ClassName == "CanvasGroup" then
         childClip = intersectClip(clip, rect)
         local r = radiusOf(decor, rect, us)
@@ -625,7 +624,16 @@ local function cellBg(entry, cx, cy)
     local grad = findDecor(entry.decor, "UIGradient")
     if grad and grad.Enabled ~= false then
         local gc = evalGradient(grad, entry.rect, cx, cy)
-        if gc then color = gc end
+        if gc then
+            -- 真机 UIGradient 与 GuiObject 自身颜色相乘（不是替换）：
+            -- 底色不是纯白时渐变会被压暗/染色，纯白才能得到渐变色本来的颜色。
+            local base = inst.BackgroundColor3
+            color = {
+                R = gc.R * (base and base.R or 1),
+                G = gc.G * (base and base.G or 1),
+                B = gc.B * (base and base.B or 1),
+            }
+        end
     end
     return color, alpha
 end

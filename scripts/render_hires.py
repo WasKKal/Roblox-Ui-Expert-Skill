@@ -151,11 +151,13 @@ def _a255(x):
     return int(round(_clamp(x, 0, 1) * 255))
 
 
-def _grad_surface(w, h, grad):
+def _grad_surface(w, h, grad, base=None):
     """按 UIGradient 生成 RGBA 渐变图。
 
     Rotation 为任意角度（0=左→右，90=上→下，顺时针），沿渐变轴做投影采样；
     同时支持 Transparency 关键点（沿轴渐隐）与 Offset（沿轴平移）。
+    真机 UIGradient 的颜色会与 GuiObject 的 BackgroundColor3 相乘（base），
+    因此底色不是白色时渐变会变暗/染色。
     """
     kps = sorted(grad.get("kps") or [], key=lambda k: k.get("t", 0))
     if not kps:
@@ -184,6 +186,11 @@ def _grad_surface(w, h, grad):
         r = np.interp(t, ts, [float(k.get("r", 0)) for k in kps])
         g = np.interp(t, ts, [float(k.get("g", 0)) for k in kps])
         b = np.interp(t, ts, [float(k.get("b", 0)) for k in kps])
+
+    if base:
+        r = r * float(base.get("r", 1))
+        g = g * float(base.get("g", 1))
+        b = b * float(base.get("b", 1))
 
     tr = grad.get("tr")
     if tr:
@@ -563,7 +570,7 @@ def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
         bgc = op.get("bg")
         if grad or (bgc and bgA > 0.004):
             if grad:
-                strip = _grad_surface(w, h, grad)
+                strip = _grad_surface(w, h, grad, bgc)
                 if strip is not None:
                     gl = Image.new("RGBA", (RW, RH), (0, 0, 0, 0))
                     gl.paste(strip, (int(round(ox)), int(round(oy))))
@@ -624,7 +631,7 @@ def render_image(report, bg=(15, 17, 21), scale=2, ss=3, show_text=True):
         if show_text and op.get("text"):
             _draw_text(L, op, ox, oy, w, h, S, tl)
 
-        # 6) 父级圆角裁剪（ClipsDescendants + UICorner）：裁剪区是圆角矩形
+        # 6) 父级圆角裁剪（仅 CanvasGroup 生成带 r 的 clip；普通 Frame 的 ClipsDescendants 只按矩形裁剪）
         if clip and not needs_post_clip and float(clip.get("r", 0) or 0) > 0.01:
             mk = Image.new("L", (RW, RH), 0)
             ImageDraw.Draw(mk).rounded_rectangle(

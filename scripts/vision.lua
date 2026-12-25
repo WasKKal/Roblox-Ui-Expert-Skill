@@ -356,20 +356,54 @@ local function autoExtraOf(inst, availW, availH)
     return maxX + content.x, maxY + content.y
 end
 
+local function normClip(c, x, y, w, h)
+    if w <= 0 or h <= 0 then return { x = x, y = y, w = 0, h = 0, tl = 0, tr = 0, br = 0, bl = 0, r = 0 } end
+    local lim = math.min(w, h) / 2
+    local function q(v) v = v or 0; if v > lim then v = lim end; if v < 0 then v = 0 end; return v end
+    local tl, tr, br, bl = q(c and c.tl), q(c and c.tr), q(c and c.br), q(c and c.bl)
+    return { x = x, y = y, w = w, h = h, tl = tl, tr = tr, br = br, bl = bl,
+        r = math.max(tl, tr, br, bl) }
+end
+
 local function intersectClip(a, b)
-    if not a then return b end
+    if not a then
+        if not b then return nil end
+        return normClip(b, b.x, b.y, b.w, b.h)
+    end
     if not b then return a end
     local x1 = math.max(a.x, b.x)
     local y1 = math.max(a.y, b.y)
     local x2 = math.min(a.x + a.w, b.x + b.w)
     local y2 = math.min(a.y + a.h, b.y + b.h)
-    if x2 <= x1 or y2 <= y1 then return { x = x1, y = y1, w = 0, h = 0 } end
-    -- 祖先圆角裁剪（仅 CanvasGroup 会产生 r）在与矩形裁剪求交后仍需保留，
-    -- 否则 CanvasGroup 内的普通裁剪容器会把圆角裁剪丢掉。
-    local res = { x = x1, y = y1, w = x2 - x1, h = y2 - y1 }
-    local r = a.r or b.r
-    if r and r > 0 then res.r = math.min(r, math.min(res.w, res.h) / 2) end
-    return res
+    if x2 <= x1 or y2 <= y1 then return { x = x1, y = y1, w = 0, h = 0, tl = 0, tr = 0, br = 0, bl = 0, r = 0 } end
+    -- 真机裁剪 = 各裁剪矩形（含圆角）的精确交集：圆角只保留在与来源圆角矩形
+    -- 四角真正重合的角上。例如 CanvasGroup 圆角 22 的 640x490 窗口裁剪出
+    -- 顶部 640x96 的标题栏后，只有上面两角是圆角，下面两角仍是直角。
+    local E = 0.01
+    local function pick(rx, ry, corner, right, bottom)
+        local best = 0
+        if a.w > 0 and a.h > 0 then
+            local ax = right and (a.x + a.w) or a.x
+            local ay = bottom and (a.y + a.h) or a.y
+            if math.abs(rx - ax) < E and math.abs(ry - ay) < E then
+                best = math.max(best, a[corner] or a.r or 0)
+            end
+        end
+        if b.w > 0 and b.h > 0 then
+            local bx = right and (b.x + b.w) or b.x
+            local by = bottom and (b.y + b.h) or b.y
+            if math.abs(rx - bx) < E and math.abs(ry - by) < E then
+                best = math.max(best, b[corner] or b.r or 0)
+            end
+        end
+        return best
+    end
+    local res = normClip(nil, x1, y1, x2 - x1, y2 - y1)
+    res.tl = pick(x1, y1, "tl", false, false)
+    res.tr = pick(x2, y1, "tr", true, false)
+    res.br = pick(x2, y2, "br", true, true)
+    res.bl = pick(x1, y2, "bl", false, true)
+    return normClip(res, x1, y1, x2 - x1, y2 - y1)
 end
 
 local function radiusOf(decor, rect, us)
@@ -465,9 +499,11 @@ local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, p
     -- 之前 mock 只处理 groupAlpha 不裁剪，且给普通 Frame 套了圆角裁剪，
     -- 分别掩盖了"弹层被 CanvasGroup 裁掉""色条四角溢出圆角卡片"两类真机 bug。
     if inst.ClassName == "CanvasGroup" then
-        childClip = intersectClip(clip, rect)
-        local r = radiusOf(decor, rect, us)
-        if r > 0 then childClip.r = math.min(r, math.min(childClip.w, childClip.h) / 2) end
+        local cgr = math.min(radiusOf(decor, rect, us), math.min(rect.w, rect.h) / 2)
+        local cgClip = normClip(nil, rect.x, rect.y, rect.w, rect.h)
+        cgClip.tl, cgClip.tr, cgClip.br, cgClip.bl = cgr, cgr, cgr, cgr
+        cgClip.r = cgr
+        childClip = intersectClip(clip, cgClip)
         groupAlpha = (groupAlpha or 1) * (1 - (inst.GroupTransparency or 0))
         entry.groupAlpha = groupAlpha
     end

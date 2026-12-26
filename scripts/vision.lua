@@ -1372,7 +1372,9 @@ end
 local function strokeInfo(decor, ga, us)
     local stroke = findDecor(decor, "UIStroke")
     if not stroke or (stroke.Thickness or 0) <= 0 then return nil end
-    local a = (1 - (stroke.Transparency or 0)) * ga
+    -- 真机里 UIStroke 不随 CanvasGroup 的 GroupTransparency 变化，
+    -- 只有显式补间 UIStroke.Transparency 才会淡出，这里保持同样语义。
+    local a = 1 - (stroke.Transparency or 0)
     if a <= 0.02 then return nil end
     local c = stroke.Color or { R = 0, G = 0, B = 0 }
     return {

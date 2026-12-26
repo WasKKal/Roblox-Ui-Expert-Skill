@@ -852,6 +852,7 @@ function InstanceMethods:Destroy()
             if c == self then table.remove(par._children, i) break end
         end
     end
+    rawget(self, "_props").Parent = nil
     local kids = {}
     for _, c in ipairs(rawget(self, "_children")) do kids[#kids + 1] = c end
     for _, c in ipairs(kids) do pcall(function() c:Destroy() end) end
@@ -1023,11 +1024,20 @@ local function makeTween(inst, goal, dur, style, dir, delay)
     local t = {
         _cancelled = false,
         _fired = false,
+        _paused = false,
         Completed = newSignal(),
     }
     function t:Play()
         if self._cancelled then return end
+        if self._rec and self._paused and not self._rec.dead then
+            -- 从暂停恢复：把暂停期间流逝的虚拟时间补回起点，继续剩余进度
+            self._rec.start = self._rec.start + (vclock - (self._rec.pausedAt or vclock))
+            self._rec.paused = false
+            self._paused = false
+            return
+        end
         if self._rec then self._rec.dead = true end        -- 重播：废弃上一段
+        self._paused = false
         local from = {}
         for k in pairs(goal) do
             local ok, v = pcall(function() return inst[k] end)
@@ -1045,7 +1055,13 @@ local function makeTween(inst, goal, dur, style, dir, delay)
         self._cancelled = true
         if self._rec then self._rec.dead = true end
     end
-    function t:Pause() end
+    function t:Pause()
+        if self._rec and not self._rec.dead and not self._rec.paused then
+            self._rec.paused = true
+            self._rec.pausedAt = vclock
+            self._paused = true
+        end
+    end
     function t:Destroy() end
     return t
 end
@@ -1058,6 +1074,8 @@ function M.stepTweens()
         local rec = list[i]
         if rec.dead then
             table.remove(list, i)
+        elseif rec.paused then
+            i = i + 1
         else
             local span = rec.dur > 0 and rec.dur or (1 / 60)
             local a = (vclock - rec.start) / span

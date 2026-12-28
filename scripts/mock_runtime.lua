@@ -1097,8 +1097,10 @@ function M.stepTweens()
             i = i + 1
         else
             local span = rec.dur > 0 and rec.dur or (1 / 60)
+            -- 真机 Tween 在 delay 期间不写属性；此前每帧把 from 写回，
+            -- 会覆盖同一对象上正在运行的其他补间（如拨钮挤压 + 延迟回弹）。
+            if vclock < rec.start then i = i + 1 else
             local a = (vclock - rec.start) / span
-            if a < 0 then a = 0 end
             if a > 1 then a = 1 end
             local k = ease(rec.style, rec.dir, a)
             for name, target in pairs(rec.goal) do
@@ -1120,6 +1122,7 @@ function M.stepTweens()
                 end)
             else
                 i = i + 1
+            end
             end
         end
     end

@@ -653,7 +653,23 @@ local InstanceMT = {}
 local InstanceMethods = {}
 Instance = {}                      -- Instance.new(...) 构造入口
 
+-- 真机 Roblox 的 Instance 不接受自定义字段（读写都会抛
+-- "xxx is not a valid member of ClassName \"Full.Name\""），
+-- 这里让 mock 同样报错，避免库脚本在 mock 通过、真机崩溃。
+local INTERNAL_FIELDS = {
+    _destroyed = true, _children = true, _props = true, _events = true,
+    _propsigs = true, _abs = true, _attrs = true, _vrect = true, __instance = true,
+}
+local function invalidMemberError(self, key)
+    local path = self:GetFullName()
+    error(string.format("%s is not a valid member of %s \"%s\"",
+        tostring(key), tostring(rawget(self, "ClassName")), path), 3)
+end
+
 function InstanceMT.__index(self, key)
+    if type(key) == "string" and key:sub(1, 1) == "_" and not INTERNAL_FIELDS[key] then
+        invalidMemberError(self, key)
+    end
     local m = InstanceMethods[key]
     if m then return m end
     local p = rawget(self, "_props")
@@ -705,6 +721,9 @@ local function firePropChanged(self, key, old)
 end
 
 function InstanceMT.__newindex(self, key, value)
+    if type(key) == "string" and key:sub(1, 1) == "_" and not INTERNAL_FIELDS[key] then
+        invalidMemberError(self, key)
+    end
     if key == "Parent" then
         local p = rawget(self, "_props")
         local old = p.Parent

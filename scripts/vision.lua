@@ -421,7 +421,7 @@ end
 -- 递归布局：把结果写入 inst._vrect 并收集绘制条目
 -- parentRect = 父级矩形；preset = UIListLayout 预先算好的矩形（存在则跳过重算）
 -- us = 祖先 UIScale 的累积系数（UIScale 缩放整个子树，Offset 也要跟着缩放）
-local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, preset, groupAlpha, parentVisible, us)
+local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, preset, groupAlpha, parentVisible, us, cgGrad)
     us = us or 1
     local decor, kids = splitChildren(inst)
 
@@ -470,6 +470,7 @@ local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, p
         isLastSibling = isLastSibling,
         groupAlpha = groupAlpha,
         scale = us,
+        cgGrad = cgGrad,
     }
     out[#out + 1] = entry
 
@@ -506,6 +507,10 @@ local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, p
         childClip = intersectClip(clip, cgClip)
         groupAlpha = (groupAlpha or 1) * (1 - (inst.GroupTransparency or 0))
         entry.groupAlpha = groupAlpha
+        -- 真机：CanvasGroup 下的 UIGradient 会作用于整个组（包括后代文字），
+        -- 而不仅是父对象底色。白色文字与橙红渐变相乘后与底色同色，表现为"文字消失"。
+        local gdec = findDecor(decor, "UIGradient")
+        if gdec and gdec.Enabled ~= false then cgGrad = { grad = gdec, rect = rect } end
     end
 
     -- UIListLayout：按父矩形预算子级矩形，再用布局规则改写 x/y
@@ -547,7 +552,7 @@ local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, p
     end)
     for i, e in ipairs(order) do
         layoutObject(e.inst, childBase, childClip, depth + 1, out, i == #order,
-            presets and presets[e.inst] or nil, groupAlpha, selfVisible, us)
+            presets and presets[e.inst] or nil, groupAlpha, selfVisible, us, cgGrad)
     end
 end
 
@@ -835,7 +840,14 @@ local function paintEntry(cv, entry)
                         local cx = (col - 1) * cw + cw / 2
                         local cy = (row - 1) * chh + chh / 2
                         if inClip(clip, cx, cy) then
-                            putCell(cv, col, row, ch, tc, ta, "text")
+                            local tcol = tc
+                            if entry.cgGrad then
+                                local gc = evalGradient(entry.cgGrad.grad, entry.cgGrad.rect, cx, cy)
+                                if gc then
+                                    tcol = { R = (tc.R or 0) * gc.R, G = (tc.G or 0) * gc.G, B = (tc.B or 0) * gc.B }
+                                end
+                            end
+                            putCell(cv, col, row, ch, tcol, ta, "text")
                         end
                         penX = penX + adv * cw
                     end
@@ -1446,7 +1458,13 @@ function Vision.buildDrawList()
                     local txt = tostring(inst.Text or "")
                     if inst.RichText then txt = stripTags(txt) end
                     op.text = txt
-                    op.textColor = { r = tc.R or 0, g = tc.G or 0, b = tc.B or 0 }
+                    local tr, tg, tb = tc.R or 0, tc.G or 0, tc.B or 0
+                    if e.cgGrad then
+                        local gc = evalGradient(e.cgGrad.grad, e.cgGrad.rect,
+                            e.rect.x + e.rect.w / 2, e.rect.y + e.rect.h / 2)
+                        if gc then tr, tg, tb = tr * gc.R, tg * gc.G, tb * gc.B end
+                    end
+                    op.textColor = { r = tr, g = tg, b = tb }
                     op.textAlpha = (1 - (inst.TextTransparency or 0)) * ga
                     op.textSize = (inst.TextSize or 14) * us
                     op.font = enumName(inst.Font) or "SourceSans"

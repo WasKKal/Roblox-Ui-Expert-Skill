@@ -99,7 +99,7 @@ python3 scripts/preview_server.py --port 8765
 | `string.trim/startswith/endswith` | 缺失，luau 无法注入只读表 | 通过全局代理注入，双路径一致 |
 | 值类型算术 | `Vector`/`UDim`/`UDim2`/`Color3` 无法 `+ - * /` | 支持算术与 `Lerp` / `Magnitude`，标量与颜色运算合法 |
 | `task.cancel` | 缺失 | 取消运行线程报错、结束线程空操作、挂起线程可取消 |
-| Tween `delay` | 延迟期间每帧把起始值写回目标，覆盖同一对象上并行运行的其他补间（如拨钮挤压 + 延迟回弹） | 延迟期间不写属性，与真机 TweenService 一致；由 `examples/instance_member_guard.lua` 与 Solaris 动画回归固化 |
+| Tween `delay` | 延迟期间每帧把起始值写回目标，覆盖同一对象上并行运行的其他补间（如拨钮挤压 + 延迟回弹）；起始值在 `Play` 时即固定 | 延迟期间不写属性，延迟结束、补间真正启动时才读取当时属性值作为起点（同属性先后两段补间可无缝衔接），与真机 TweenService 一致；由 `examples/instance_member_guard.lua` 与 Solaris 主题切换回归固化 |
 | `game` DataModel | 缺容器方法 | `WaitForChild` / `FindFirstChild` / `GetChildren` 按 DataModel 语义提供 |
 | `typeof` / `Color3.fromHex` / `Enum` | 部分缺失 | 返回真机一致的类型名与枚举，`TextTruncate` 等枚举组齐全 |
 | `UIScale` 等比缩放 | 只缩放几何 `Position`/`Size`，文字、圆角、描边、边框、内边距、平铺尺寸仍按原始像素绘制，导致主 Frame 缩放后内部结构与窗口比例失调 | 累积缩放系数透传到全部像素视觉属性，整棵子树一致缩放；由 `examples/scale_fidelity_scenario.lua` 固化（**8/8**） |

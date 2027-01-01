@@ -1100,6 +1100,16 @@ function M.stepTweens()
             -- 真机 Tween 在 delay 期间不写属性；此前每帧把 from 写回，
             -- 会覆盖同一对象上正在运行的其他补间（如拨钮挤压 + 延迟回弹）。
             if vclock < rec.start then i = i + 1 else
+            if not rec.started then
+                -- 真机语义：delay 结束、补间真正启动时，以"此刻"的属性值作为起点
+                rec.started = true
+                local from = {}
+                for name in pairs(rec.goal) do
+                    local okF, vF = pcall(function() return rec.inst[name] end)
+                    from[name] = okF and vF or rec.from[name]
+                end
+                rec.from = from
+            end
             local a = (vclock - rec.start) / span
             if a > 1 then a = 1 end
             local k = ease(rec.style, rec.dir, a)

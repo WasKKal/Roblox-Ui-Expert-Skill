@@ -104,6 +104,7 @@ python3 scripts/preview_server.py --port 8765
 | `typeof` / `Color3.fromHex` / `Enum` | 部分缺失 | 返回真机一致的类型名与枚举，`TextTruncate` 等枚举组齐全 |
 | `UIScale` 等比缩放 | 只缩放几何 `Position`/`Size`，文字、圆角、描边、边框、内边距、平铺尺寸仍按原始像素绘制，导致主 Frame 缩放后内部结构与窗口比例失调 | 累积缩放系数透传到全部像素视觉属性，整棵子树一致缩放；由 `examples/scale_fidelity_scenario.lua` 固化（**8/8**） |
 | Instance 自定义字段 | 实例是普通可写表，`g._stroke = stroke` 静默成功，换真机直接报 `not a valid member`；库内补间持有者写成实例同理 | 对实例读写 `_` 前缀字段按真机抛出 `_x is not a valid member of Class "Path"`，内部字段走白名单；由 `examples/instance_member_guard.lua` 固化（**6/6**） |
+| `CanvasGroup` 下的 `UIGradient` | 渐变只作用于父对象底色，组内 `TextLabel` 仍按原色绘制，掩盖了真机"白字与渐变相乘后与底色同色、文字消失"的问题 | 渐变沿组矩形作用于整棵后代子树（含文字颜色），与官方文档一致；需把文字移出渐变 CanvasGroup 或改用外层普通 Frame 承载渐变 |
 
 > 这些修复让 mock 与 Roblox 真实行为一致，避免"在 mock 里能跑、上真机出错"或反向的误判。
 

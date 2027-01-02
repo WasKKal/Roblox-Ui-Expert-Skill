@@ -106,6 +106,7 @@ python3 scripts/preview_server.py --port 8765
 | Instance 自定义字段 | 实例是普通可写表，`g._stroke = stroke` 静默成功，换真机直接报 `not a valid member`；库内补间持有者写成实例同理 | 对实例读写 `_` 前缀字段按真机抛出 `_x is not a valid member of Class "Path"`，内部字段走白名单；由 `examples/instance_member_guard.lua` 固化（**6/6**） |
 | `CanvasGroup` 下的 `UIGradient` | 渐变只作用于父对象底色，组内 `TextLabel` 仍按原色绘制，掩盖了真机"白字与渐变相乘后与底色同色、文字消失"的问题 | 渐变沿组矩形作用于整棵后代子树（含文字颜色），与官方文档一致；需把文字移出渐变 CanvasGroup 或改用外层普通 Frame 承载渐变（由 Solaris 按钮/下拉回归固化） |
 | `UIListLayout` + `UIPadding` 的子级宽度 | 子级 `Size.X.Scale = 1` 按父级全宽计算，未扣除左右内边距，行末元素（如下拉选中圆点）向右溢出 `PaddingRight` 并在 `CanvasGroup` 圆角处被裁掉 | 子级缩放尺寸相对扣除 `UIPadding` 后的内容区计算，与真机一致；由 Solaris 下拉菜单选中指示器回归固化 |
+| `TextBox` 继承与文本 | `TextBox` 未声明为 `GuiObject`，布局引擎直接跳过，输入文字与占位符完全不渲染；且缺 `Focused` 事件 | 继承 `GuiObject`、默认 `Active=true`，提供 `Focused` / `FocusLost` 事件；空文本时按 `PlaceholderText` 与 `PlaceholderColor3` 排版绘制；由 Solaris Input 控件回归固化 |
 
 > 这些修复让 mock 与 Roblox 真实行为一致，避免"在 mock 里能跑、上真机出错"或反向的误判。
 

@@ -141,6 +141,9 @@ end
 -- 计算一段文本的排版结果：{ lines = {str...}, size = 有效字号, lineH = 行高, blockW = 宽 }
 local function layoutText(inst, rect, us)
     local raw = inst.Text
+    if inst.ClassName == "TextBox" and (type(raw) ~= "string" or raw == "") then
+        raw = inst.PlaceholderText
+    end
     if type(raw) ~= "string" or raw == "" then return nil end
     if inst.RichText then raw = stripTags(raw) end
     local size = (inst.TextSize or 18) * (us or 1)
@@ -925,7 +928,7 @@ local function prepareTexts(layout)
     for _, gl in ipairs(layout) do
         for _, e in ipairs(gl.entries) do
             local inst = e.inst
-            if inst.ClassName == "TextLabel" or inst.ClassName == "TextButton" then
+            if inst.ClassName == "TextLabel" or inst.ClassName == "TextButton" or inst.ClassName == "TextBox" then
                 e.textLayout = layoutText(inst, e.rect, e.scale)
                 if e.textLayout then
                     local tl = e.textLayout
@@ -1456,8 +1459,11 @@ function Vision.buildDrawList()
                     if st ~= nil then op.scaleType = enumName(st) end
                 end
                 if isText then
-                    local tc = inst.TextColor3 or { R = 1, G = 1, B = 1 }
-                    local txt = tostring(inst.Text or "")
+                    local placeholder = cls == "TextBox" and tostring(inst.Text or "") == ""
+                        and inst.PlaceholderText ~= nil and tostring(inst.PlaceholderText) ~= ""
+                    local tc = (placeholder and inst.PlaceholderColor3)
+                        or inst.TextColor3 or { R = 1, G = 1, B = 1 }
+                    local txt = placeholder and tostring(inst.PlaceholderText) or tostring(inst.Text or "")
                     if inst.RichText then txt = stripTags(txt) end
                     op.text = txt
                     local tr, tg, tb = tc.R or 0, tc.G or 0, tc.B or 0

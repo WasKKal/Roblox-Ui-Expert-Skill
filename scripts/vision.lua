@@ -523,8 +523,10 @@ local function layoutObject(inst, parentRect, clip, depth, out, isLastSibling, p
             local p = c.Position
             local s = c.Size
             local a = c.AnchorPoint or { X = 0, Y = 0 }
-            local cw = (s.X.Scale or 0) * rect.w + (s.X.Offset or 0) * us
-            local ch = (s.Y.Scale or 0) * rect.h + (s.Y.Offset or 0) * us
+            -- 真机：UIListLayout 子级的 Size 相对 UIPadding 扣除后的内容区（content），
+            -- 而非父级全矩形（rect）；否则 1,0 宽的子级会向右溢出 PaddingRight 被 CanvasGroup 裁掉。
+            local cw = (s.X.Scale or 0) * content.w + (s.X.Offset or 0) * us
+            local ch = (s.Y.Scale or 0) * content.h + (s.Y.Offset or 0) * us
             -- 子级若是自动尺寸，其占位需计入内容外延（否则列表会按塌陷后的高度堆叠）
             local can = c.AutomaticSize and enumName(c.AutomaticSize) or "None"
             if can and can ~= "None" then
